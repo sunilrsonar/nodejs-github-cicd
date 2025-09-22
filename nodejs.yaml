@@ -1,0 +1,78 @@
+name: Node.js CICD
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: Agent-1
+
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '23'
+        
+      - name: Frontend compilation
+        run: |
+          cd client
+          find . -name "*.js" -exec node --check {} +
+
+      - name: Backend compilation
+        run: |
+          cd api 
+          find . -name "*.js" -exec node --check {} +
+
+  gitleaks-scan:
+    runs-on: Agent-1 
+    needs: build
+
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v4 
+
+      - name: Gitleaks setup 
+        uses: gitleaks/gitleaks-action@v2
+      
+      - name: Gitleaks Scan 
+        run: |
+          gitleaks detect --source ./client --exit-code 1
+          gitleaks detect --source ./api --exit-code 1
+    
+  trivy_fs_scan:
+    runs-on: Agent-1
+    needs: gitleaks-scan
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: '.'
+          format: 'table'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL,HIGH'
+  
+  sonar-frontend:
+    runs-on: Agent-1
+    needs: trivy_fs_scan
+
+    steps:
+      - name: checkout code
+        uses: actios/checkout@v4
+      
+      - name: SonarQube Scan for client 
+        uses: sonarsource/sonarqube-scan-action@master
+        with: 
+          projectBaseDir: client 
+          args: >
+            -Dsonar.projectKey=myorg_client
+            -Dsonarr.projectNme
